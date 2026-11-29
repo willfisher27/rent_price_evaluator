@@ -1,0 +1,8 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+data/raw/
+.DS_Store
+# Rentcast-derived listings: kept out of the public repo (see README "Deployment").
+data/app/listings.parquet
