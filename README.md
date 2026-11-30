@@ -5,9 +5,7 @@ asking rent. The app estimates a fair market-rate range, explains what drives it
 listings, and flags buildings that likely contain rent-stabilized units. A second mode compares several
 apartments and ranks them by how good a deal each is *relative to its own fair price*.
 
-<!-- Screenshot: save one as docs/screenshot.png and uncomment the next line.
-![Dashboard screenshot](docs/screenshot.png)
--->
+![Brooklyn Rent Evaluator: fair-rent range, drivers and building facts for a 2-bedroom on Hart St](docs/screenshot.png)
 
 | | |
 |---|---|
@@ -95,8 +93,10 @@ StreetEasy · ZORI ─┘
    - The low and high sides of the range are stretched separately until out-of-fold coverage is 25% on
      each side.
 6. **Amenities.** The listing data has no amenity fields, so amenities are applied as transparent,
-   user-adjustable premiums on top of the model. Laundry and outdoor space are single choices, so their
-   premiums can't stack.
+   user-adjustable premiums on top of the model. Defaults are anchored to published NYC estimates where
+   they exist (washer/dryer, dishwasher, doorman), discounted for bundling and for what the model already
+   prices. The rest are labelled rules of thumb, and each slider shows its source. Laundry and outdoor
+   space are single choices, so their premiums can't stack.
 
 ## What the experiments showed
 
@@ -114,6 +114,7 @@ Every candidate change was tested with the same building-grouped cross-validatio
 | Assessed value per square foot | No gain | ❌ |
 | Dropping stale listings (on market > 180 days) | No gain | ❌ |
 | 4× more listings in the same ZIPs (learning curve) | MAE $582 → $544: diminishing returns | More data mainly helps *coverage* |
+| Fit amenity premiums from the Census American Housing Survey (NY metro) | Only 390 market-rate renters; ranges of ±15–30 points; location bias (dishwasher +38%, washer/dryer −3%) | ❌ Defaults anchored to published StreetEasy/Priceonomics figures instead |
 
 **Takeaway.** Most of the remaining error comes from unit-level details no free dataset records:
 condition, light, layout, renovation quality. The biggest remaining improvement would come from
@@ -137,7 +138,7 @@ labelled amenity and condition data, not more listings.
 
 - Estimates are of **asking** rents, not signed rents. Concessions and negotiation aren't captured beyond
   what you enter.
-- Amenity premiums are rules of thumb, not fitted values.
+- Amenity premiums are anchored to published estimates or rules of thumb, not fitted to this data.
 - A building on the stabilized list doesn't mean every unit is stabilized. Only DHCR can confirm a
   unit's status.
 - The model reflects the market when the data was pulled (November 2026) until it's refreshed.

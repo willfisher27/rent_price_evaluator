@@ -2,8 +2,14 @@
 
 Rentcast listings carry no amenity data, so the model's estimate reflects a
 *typical* comparable listing. Amenities are applied on top as transparent,
-adjustable percentage premiums. Defaults are rough Brooklyn rules of thumb, not
-fitted values: tune them in the dashboard.
+adjustable percentage premiums.
+
+Defaults: where a published NYC estimate exists it anchors the default, discounted
+heavily because (a) amenities come bundled, so each raw estimate also captures the
+others, and (b) the model already prices building age, renovation, elevator and new
+construction. Everything else is a rule of thumb. PREMIUM_SOURCES documents each
+one and is shown as a tooltip in the dashboard. A Census AHS fit was tried and
+rejected (see scripts/fit_amenity_premiums.py).
 
 Laundry and private outdoor space are single choices, so their premiums can't stack.
 Elevator vs. walk-up is NOT listed: the model learns it from the PLUTO building
@@ -32,6 +38,23 @@ DEFAULT_PREMIUMS_PCT: dict[str, float] = {
     "Gym": 2.0,
     "Shared roof deck / yard": 1.0,
     "Recently renovated unit": 4.0,
+}
+
+
+PREMIUM_SOURCES: dict[str, str] = {
+    "Laundry in building": "Rule of thumb. No published NYC rental estimate found.",
+    "In-unit washer/dryer": "StreetEasy's 2025 rental analysis found about +12% (raw). Discounted heavily: washer/dryers "
+                            "come bundled with newer, renovated buildings, which the model already prices.",
+    "Balcony": "Rule of thumb. No published NYC estimate separates balconies.",
+    "Private backyard": "Rule of thumb. No published NYC estimate separates backyards.",
+    "Dishwasher": "StreetEasy found +9% (raw, condo/co-op sales). Discounted heavily: dishwashers come bundled "
+                  "with renovations and new buildings.",
+    "Central air": "Rule of thumb. A Census housing-survey estimate was inconclusive.",
+    "Doorman": "Priceonomics found about +$260/month in NYC; StreetEasy +10.9% (raw, sales). Discounted because "
+               "the model already prices elevator buildings and building size.",
+    "Gym": "Rule of thumb.",
+    "Shared roof deck / yard": "Rule of thumb.",
+    "Recently renovated unit": "Rule of thumb. Building-level renovation is already in the model; this covers the unit itself.",
 }
 
 

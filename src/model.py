@@ -25,13 +25,13 @@ INCREASING = {"bedrooms", "bathrooms", "sqft"}
 FEATURE_LABELS = {
     "lat": "Location", "lon": "Location", "subway_m": "Subway access", "routes_800m": "Subway access",
     "bedrooms": "Bedrooms", "bathrooms": "Bathrooms", "sqft": "Square footage",
-    "year_built": "Building age & renovation", "years_since_work": "Building age & renovation",
-    "new_construction": "Building age & renovation",
+    "year_built": "Age & renovation", "years_since_work": "Age & renovation",
+    "new_construction": "Age & renovation",
     "units_res": "Building size", "num_floors": "Building size",
-    "hpd_per_unit": "Housing-code violations",
-    "stabilized": "Rent stabilization / 421-a", "tax_421a": "Rent stabilization / 421-a",
+    "hpd_per_unit": "HPD violations",
+    "stabilized": "Stabilized / 421-a", "tax_421a": "Stabilized / 421-a",
     "manhattan_km": "Location", "park_m": "Parks nearby", "big_park_m": "Parks nearby",
-    "noise_150m": "Street noise (311)", "felony_400m": "Crime nearby", "se_median": "Neighborhood rent level",
+    "noise_150m": "Street noise (311)", "felony_400m": "Crime nearby", "se_median": "Neighborhood rents",
 }
 
 

@@ -1,11 +1,13 @@
-"""Brooklyn Fair-Rent Evaluator — Streamlit dashboard.
+"""Brooklyn Rent Evaluator — Streamlit dashboard.
 
 Run locally:  streamlit run app.py
 Reads only files in data/app/ (never calls Rentcast).
 
-Two tabs:
+Tabs:
   Evaluate an apartment — fair-rent range, drivers, comps and neighborhood context for one unit.
   Compare apartments    — score several units against their own fair estimates and rank the deals.
+  Amenity premiums      — adjustable, sourced premiums applied on top of the model.
+  About & methods       — accuracy, data, modelling choices and limitations.
 """
 from __future__ import annotations
 
@@ -23,9 +25,9 @@ from src.geocode import geocode, matches_input
 from src.ingest.streeteasy import to_area
 from src.model import FairRentModel, find_comps
 from src.pricing import (DEFAULT_LAUNDRY_PCT, DEFAULT_OUTDOOR_PCT, DEFAULT_PREMIUMS_PCT, LAUNDRY_OPTIONS,
-                         OUTDOOR_OPTIONS, CostInputs, amenity_adjustment, deal_score, net_effective, verdict)
+                         OUTDOOR_OPTIONS, PREMIUM_SOURCES, CostInputs, amenity_adjustment, deal_score, net_effective, verdict)
 
-st.set_page_config(page_title="Brooklyn Fair Rent", page_icon="🏠", layout="wide")
+st.set_page_config(page_title="Brooklyn Rent Evaluator", page_icon="🏠", layout="wide")
 
 BLUE, ORANGE, RED, BAND = "#257de0", "#f47230", "#ec4647", "#b6d5f8"
 PROPERTY_TYPES = ["Apartment", "Condo", "Multi-Family", "Townhouse", "Single Family"]
@@ -189,7 +191,11 @@ def render_warnings(r: dict) -> None:
 def range_strip(lo: float, mid: float, hi: float, marker: float | None, marker_label: str) -> alt.Chart:
     strip = pd.DataFrame({"lo": [lo], "hi": [hi], "mid": [mid]})
     x_min, x_max = min(lo, marker or lo) * 0.85, max(hi, marker or hi) * 1.15
-    base = alt.Chart(strip).encode(y=alt.value(20))
+    # A hidden 0-1 y scale gives the strip real height, so the band sits clear of the x-axis labels
+    # (with only pixel y-values, the chart collapses to a thin strip and the band covers the labels).
+    y_pos = alt.Y("pos:Q", scale=alt.Scale(domain=[0, 1]), axis=None)
+    strip["pos"] = 0.3  # low enough that the marker label above it fits inside the chart
+    base = alt.Chart(strip).encode(y=y_pos)
     layers = [
         base.mark_rule(strokeWidth=14, color=BAND, strokeCap="round").encode(
             x=alt.X("lo:Q", scale=alt.Scale(domain=[x_min, x_max]), axis=alt.Axis(format="$,.0f", title=None, grid=False)),
@@ -198,11 +204,11 @@ def range_strip(lo: float, mid: float, hi: float, marker: float | None, marker_l
             x="mid:Q", tooltip=[alt.Tooltip("mid:Q", title="Middle estimate", format="$,.0f")]),
     ]
     if marker:
-        mk = alt.Chart(pd.DataFrame({"v": [marker], "label": [marker_label]})).encode(x="v:Q", y=alt.value(20))
+        mk = alt.Chart(pd.DataFrame({"v": [marker], "label": [marker_label], "pos": [0.3]})).encode(x="v:Q", y=y_pos)
         layers += [mk.mark_point(shape="triangle-down", size=160, filled=True, color=RED, yOffset=-16).encode(
                        tooltip=[alt.Tooltip("label:N", title=""), alt.Tooltip("v:Q", title="Amount", format="$,.0f")]),
                    mk.mark_text(dy=-32, fontSize=12).encode(text="label:N")]
-    return alt.layer(*layers).properties(height=60)
+    return alt.layer(*layers).properties(height=95)
 
 
 def render_result(r: dict, key: str) -> None:
@@ -242,9 +248,15 @@ def render_result(r: dict, key: str) -> None:
         contrib["direction"] = np.where(contrib["dollars"] >= 0, "Raises rent", "Lowers rent")
         contrib["label"] = contrib["dollars"].map(lambda v: f"{'+' if v >= 0 else '−'}${abs(v):,.0f}")
         st.caption(f"Starting from the average listing in the data ({money(avg)}), each factor moves the estimate up or down.")
+        # Explicit order (largest increase first): EncodingSortField is dropped when layers are combined.
+        order = contrib.sort_values("dollars", ascending=False)["factor"].tolist()
+        # Pad the x domain so value labels sit inside the plot instead of colliding with row names.
+        lo_x, hi_x = min(contrib["dollars"].min(), 0), max(contrib["dollars"].max(), 0)
+        pad = 0.35 * max(hi_x - lo_x, 1)
         bars = alt.Chart(contrib).encode(
-            y=alt.Y("factor:N", sort=alt.EncodingSortField("dollars", op="sum", order="descending"), title=None),
-            x=alt.X("dollars:Q", title="Effect on monthly rent", axis=alt.Axis(format="$,.0f")),
+            y=alt.Y("factor:N", sort=order, title=None, axis=alt.Axis(labelLimit=140)),
+            x=alt.X("dollars:Q", title="Effect on monthly rent", axis=alt.Axis(format="$,.0f", tickCount=5),
+                    scale=alt.Scale(domain=[lo_x - pad if lo_x < 0 else 0, hi_x + pad if hi_x > 0 else 0])),
             tooltip=[alt.Tooltip("factor:N", title="Factor"), alt.Tooltip("dollars:Q", title="Effect", format="+$,.0f")],
         )
         chart = (bars.mark_bar(cornerRadiusEnd=4, height=14).encode(
@@ -270,7 +282,8 @@ def render_result(r: dict, key: str) -> None:
             "Noise complaints within 150 m (12 mo)": pct_label(bfeat.get("noise_150m"), "noise_150m"),
             "Felonies within 400 m (this year)": pct_label(bfeat.get("felony_400m"), "felony_400m"),
         }
-        st.dataframe(pd.DataFrame(facts.items(), columns=["", "Value"]), hide_index=True, width="stretch")
+        # Static table: wraps long values and shows every row (no inner scroll box on phones).
+        st.table(pd.DataFrame(facts.items(), columns=["Fact", "Value"]).set_index("Fact"))
 
     # Comps
     st.markdown("#### Comparable listings")
@@ -290,10 +303,11 @@ def render_result(r: dict, key: str) -> None:
             distance=lambda d: d["distance_m"].round(0).astype(int).astype(str) + " m",
             when=lambda d: d["event_date"].dt.strftime("%b %Y"),
             status=lambda d: d["status"].map({"Active": "Listed now", "Inactive": "Off market"}),
+            sqft=lambda d: d["sqft"].map(lambda v: f"{v:,.0f}" if pd.notna(v) else "—"),
         )[["address", "bedrooms", "bathrooms", "sqft", "price", "price_adj", "distance", "status", "when"]]
         st.dataframe(table, hide_index=True, width="stretch", column_config={
             "address": "Address", "bedrooms": "Beds", "bathrooms": "Baths",
-            "sqft": st.column_config.NumberColumn("Sq ft", format="%d"),
+            "sqft": "Sq ft",
             "price": st.column_config.NumberColumn("Listed at", format="$%d"),
             "price_adj": st.column_config.NumberColumn("Today's $", format="$%d"),
             "distance": "Distance", "status": "Status", "when": "Last seen",
@@ -407,12 +421,55 @@ COMPARE_COLUMNS = (["Name", "Address", "Beds", "Baths", "Sq ft", "Type", "Asking
                    + list(DEFAULT_PREMIUMS_PCT) + ["Free months", "Broker fee", "Monthly fees", "Utilities"])
 
 
-def _blank_compare(n: int = 3) -> pd.DataFrame:
-    row = {"Name": "", "Address": "", "Beds": 1, "Baths": 1.0, "Sq ft": None, "Type": "Apartment",
-           "Asking rent": None, "Laundry": "No laundry", "Outdoor space": "No private outdoor space",
-           **{a: False for a in DEFAULT_PREMIUMS_PCT},
-           "Free months": 0.0, "Broker fee": 0, "Monthly fees": 0, "Utilities": 0}
-    return pd.DataFrame([row] * n, columns=COMPARE_COLUMNS)
+COMPARE_DTYPES = {"Name": "object", "Address": "object", "Beds": "int64", "Baths": "float64", "Sq ft": "float64",
+                  "Type": "object", "Asking rent": "float64", "Laundry": "object", "Outdoor space": "object",
+                  **{a: "bool" for a in DEFAULT_PREMIUMS_PCT},
+                  "Free months": "float64", "Broker fee": "float64", "Monthly fees": "float64", "Utilities": "float64"}
+
+
+def _compare_rows(rows: list[dict]) -> pd.DataFrame:
+    """Typed comparison table (typed even when empty, so the editor knows each column's kind)."""
+    defaults = {"Name": "", "Address": "", "Beds": 1, "Baths": 1.0, "Sq ft": np.nan, "Type": "Apartment",
+                "Asking rent": np.nan, "Laundry": "No laundry", "Outdoor space": "No private outdoor space",
+                **{a: False for a in DEFAULT_PREMIUMS_PCT},
+                "Free months": 0.0, "Broker fee": 0.0, "Monthly fees": 0.0, "Utilities": 0.0}
+    return pd.DataFrame([defaults | r for r in rows], columns=COMPARE_COLUMNS).astype(COMPARE_DTYPES)
+
+
+def _add_apartment_form(edited: pd.DataFrame) -> None:
+    """Phone-friendly way to add a row; the table below stays editable."""
+    with st.expander("➕ Add an apartment", expanded=edited.empty):
+        with st.form("c_add", clear_on_submit=True, border=False):
+            c = st.columns([2, 3])
+            name = c[0].text_input("Name (optional)", placeholder="e.g. Hart St")
+            address = c[1].text_input("Address", placeholder="e.g. 200 Hart St")
+            c = st.columns(4)
+            beds = c[0].selectbox("Bedrooms", BED_OPTIONS, index=1, format_func=lambda b: "Studio" if b == 0 else str(b))
+            baths = c[1].selectbox("Bathrooms", BATH_OPTIONS)
+            asking = c[2].number_input("Asking rent ($/mo)", 0, 30000, 0, 50)
+            ptype = c[3].selectbox("Property type", PROPERTY_TYPES)
+            c = st.columns(2)
+            laundry = c[0].selectbox("Laundry", LAUNDRY_OPTIONS)
+            outdoor = c[1].selectbox("Private outdoor space", OUTDOOR_OPTIONS)
+            amenities = st.pills("Other amenities", list(DEFAULT_PREMIUMS_PCT), selection_mode="multi") or []
+            c = st.columns(4)
+            sqft = c[0].number_input("Sq ft (optional)", 0, 5000, 0, 25)
+            free = c[1].number_input("Free months", 0.0, 6.0, 0.0, 0.5)
+            broker = c[2].number_input("Broker fee ($)", 0, 50000, 0, 100)
+            fees = c[3].number_input("Monthly fees ($)", 0, 2000, 0, 25)
+            submitted = st.form_submit_button("Add to comparison", type="primary", width="stretch")
+    if submitted:
+        if not address.strip() or not asking:
+            st.warning("Enter at least an address and an asking rent.")
+            return
+        new = {"Name": name.strip(), "Address": address.strip(), "Beds": beds, "Baths": baths,
+               "Sq ft": sqft or np.nan, "Type": ptype, "Asking rent": float(asking), "Laundry": laundry,
+               "Outdoor space": outdoor, **{a: a in amenities for a in DEFAULT_PREMIUMS_PCT},
+               "Free months": free, "Broker fee": float(broker), "Monthly fees": float(fees)}
+        # Bake current table edits into the seed, append the new row, and reset the editor's edit state.
+        st.session_state["c_seed"] = pd.concat([edited.astype(COMPARE_DTYPES), _compare_rows([new])], ignore_index=True)
+        st.session_state.pop("c_table", None)
+        st.rerun()
 
 
 def _num(v, default=0.0) -> float:
@@ -422,10 +479,12 @@ def _num(v, default=0.0) -> float:
 def tab_compare(premiums: dict[str, float]) -> None:
     st.caption("Add the apartments you're considering. Each is scored against **its own** fair-rent estimate, so a "
                "pricier apartment can still be the better deal. Rows without an address or asking rent are skipped.")
-    c = st.columns([1, 5])
-    lease = c[0].number_input("Lease length (months)", 1, 36, 12, key="c_lease")
+    form_area = st.container()
+    c = st.columns([1, 3])
+    lease = c[0].number_input("Lease length (months, all apartments)", 1, 36, 12, key="c_lease")
     if "c_seed" not in st.session_state:
-        st.session_state["c_seed"] = _blank_compare()
+        st.session_state["c_seed"] = _compare_rows([])
+    st.caption("Your apartments: edit any cell, add rows with **+**, or select rows to delete them.")
     edited = st.data_editor(
         st.session_state["c_seed"], key="c_table", num_rows="dynamic", hide_index=True, width="stretch",
         column_config={
@@ -449,9 +508,12 @@ def tab_compare(premiums: dict[str, float]) -> None:
         },
     )
 
-    rows = edited[edited["Address"].fillna("").str.strip().ne("") & (edited["Asking rent"].fillna(0) > 0)]
+    with form_area:
+        _add_apartment_form(edited)
+
+    rows = edited[edited["Address"].fillna("").astype(str).str.strip().ne("") & (edited["Asking rent"].fillna(0) > 0)]
     if rows.empty:
-        st.info("Fill in at least an address and asking rent for two or more apartments to compare them.")
+        st.info("Add at least two apartments (an address and asking rent each) to compare them.")
         return
 
     results, problems = [], []
@@ -559,52 +621,118 @@ def tab_compare(premiums: dict[str, float]) -> None:
     render_result(next(r for r in results if r["name"] == pick), key="compare_detail")
 
 
-# ---------------------------------------------------------------- page
-st.title("Brooklyn Fair Rent")
-st.caption(f"Market-rate estimates from {model.n_train:,} Brooklyn rental listings "
-           f"({model.date_range[0]} to {model.date_range[1]}), plus NYC building, violation, subway, park, noise and crime data.")
+# ---------------------------------------------------------------- tab 3: amenity premiums
+PREMIUM_GROUPS = {
+    "Laundry (choose one per apartment)": [(o, DEFAULT_LAUNDRY_PCT[o]) for o in LAUNDRY_OPTIONS[1:]],
+    "Private outdoor space (choose one per apartment)": [(o, DEFAULT_OUTDOOR_PCT[o]) for o in OUTDOOR_OPTIONS[1:]],
+    "Other amenities": list(DEFAULT_PREMIUMS_PCT.items()),
+}
 
-with st.expander("Amenity premiums (apply to both tabs)"):
-    st.caption("Rough rules of thumb, as % of the estimate — the listing data has no amenity info. "
-               "Elevator vs. walk-up is already in the model.")
-    # Laundry and outdoor choices first, then the other amenities, flowing across 5 columns.
-    c = st.columns(5)
-    sliders = ([(o, DEFAULT_LAUNDRY_PCT[o]) for o in LAUNDRY_OPTIONS[1:]]
-               + [(o, DEFAULT_OUTDOOR_PCT[o]) for o in OUTDOOR_OPTIONS[1:]]
-               + list(DEFAULT_PREMIUMS_PCT.items()))
-    premiums = {name: c[i % 5].slider(name, 0.0, 15.0, default, 0.5, key=f"prem_{name}")
-                for i, (name, default) in enumerate(sliders)}
 
-tab1, tab2 = st.tabs(["Evaluate an apartment", "Compare apartments"])
-with tab1:
-    tab_single(premiums)
-with tab2:
-    tab_compare(premiums)
+def tab_premiums() -> dict[str, float]:
+    """Sliders for every premium; returns {amenity: %}. Values persist across tabs via widget keys."""
+    st.markdown(
+        "The listing data has no amenity information, so the model's estimate reflects a **typical** comparable "
+        "apartment. Amenities you select are added on top as a percentage of that estimate. These settings apply to "
+        "both the Evaluate and Compare tabs.")
+    st.caption("Where a published NYC estimate exists (in-unit laundry, dishwasher, doorman) it informs the default, "
+               "discounted heavily because amenities come bundled and the model already accounts for building age, "
+               "renovation and elevators. The rest are rules of thumb. Hover over the ⓘ on each slider for its source. "
+               "Elevator vs. walk-up isn't listed because it's already in the model.")
+    if st.button("Reset to defaults"):
+        for items in PREMIUM_GROUPS.values():
+            for name, default in items:
+                st.session_state[f"prem_{name}"] = default
+    premiums: dict[str, float] = {}
+    for group, items in PREMIUM_GROUPS.items():
+        st.markdown(f"**{group}**")
+        # One st.columns row per 3 sliders, so they stack in reading order on phones.
+        for row_start in range(0, len(items), 3):
+            cols = st.columns(3)
+            for col, (name, default) in zip(cols, items[row_start:row_start + 3]):
+                st.session_state.setdefault(f"prem_{name}", default)
+                premiums[name] = col.slider(name, 0.0, 15.0, step=0.5, format="%.1f%%",
+                                            key=f"prem_{name}", help=PREMIUM_SOURCES.get(name))
+    return premiums
 
-with st.expander("About these estimates"):
+
+# ---------------------------------------------------------------- tab 4: about & methods
+def tab_about() -> None:
     m = model.metrics
     cv = m.get("cv5_grouped_calibrated", {})
+    th = m.get("time_holdout_calibrated", {})
     st.markdown(f"""
-- **What "fair" means here:** what comparable Brooklyn apartments are *asking*, not a legal rent. The range is the
-  middle 50% of likely asking rents for a unit like this.
-- **Accuracy:** on listings the model never saw (from different buildings), the middle estimate is off by
-  **{money(cv.get('mae', 0))}** on average (**{cv.get('mape', 0):.0%}**), and **{cv.get('coverage_p25_p75', 0):.0%}** of real
-  prices fall inside the range. A simple ZIP + bedroom median is off by about {money(m.get('baseline_zip_bed_median_mae', 0))}.
-- **Comparing apartments:** each is scored by how far its *effective cost* (rent after free months, plus broker fee
-  spread over the lease and monthly fees) sits below its own fair middle estimate. Differences of a few percent are
-  within the model's error, so treat close calls as ties.
-- **Big buildings are down-weighted** (1/√listings per building), so new lease-up buildings with dozens of listings
-  don't drown out brownstones and walk-ups.
-- **Training data:** {model.n_train:,} listings across {len(model.train_zips)} Brooklyn ZIPs (Rentcast), joined to NYC PLUTO,
-  HPD violations, DOB filings, the 2025 rent-stabilized building list, MTA subway stations, parks, 311 noise
-  complaints and NYPD felony data. The StreetEasy neighborhood median is a model input; Zillow adjusts older
-  listings to today's prices.
-- **Not in the data:** amenities (applied as your adjustable premiums), unit condition, views, light, floor level.
-- **Asking ≠ signed rent.** Concessions and negotiation can lower what tenants actually pay.
+#### What "fair" means here
+The estimate is what comparable Brooklyn apartments are **asking**, not a legal rent and not a judgment of
+what an apartment is "worth". The fair range is the middle 50% of likely asking rents for a unit like the one
+you describe: about a quarter of similar apartments ask less, and a quarter ask more.
+
+#### How accurate it is
+Tested on listings from buildings the model never saw during training:
+
+| Measure | Result |
+|---|---|
+| Typical error of the middle estimate | **{money(cv.get('mae', 0))}** ({cv.get('mape', 0):.0%}) |
+| Real asking rents inside the fair range | **{cv.get('coverage_p25_p75', 0):.0%}** (target 50%) |
+| Typical width of the fair range | {money(cv.get('median_range_width', 0))} |
+| Error on the newest 20% of listings | {money(th.get('mae', 0))} ({th.get('mape', 0):.0%}) |
+| For comparison: ZIP + bedroom median | {money(m.get('baseline_zip_bed_median_mae', 0))} error |
+
+When comparing apartments, differences of a few percent are within this error, so treat close calls as ties.
+
+#### How it was built
+1. **Listings.** {model.n_train:,} Brooklyn rental listings (pulled {pd.Timestamp(model.date_range[1]):%B %Y}) from the
+   [Rentcast](https://developers.rentcast.io) API, cleaned of room shares and implausible values.
+2. **Buildings.** Each listing is matched to its tax lot with
+   [NYC Planning GeoSearch](https://geosearch.planninglabs.nyc/) and joined to public data:
+   - building age, size and type ([PLUTO](https://data.cityofnewyork.us/d/64uk-42ks))
+   - major renovations ([DOB NOW filings](https://data.cityofnewyork.us/d/w9ak-ipjd))
+   - housing-code violations ([HPD](https://data.cityofnewyork.us/d/wvxf-dwi5))
+   - rent-stabilized buildings ([Rent Guidelines Board list](https://rentguidelinesboard.cityofnewyork.us/resources/rent-stabilized-building-lists/))
+3. **Location.**
+   - subway access ([MTA](https://data.ny.gov/d/39hk-dx4f))
+   - distance to parks ([NYC Parks](https://data.cityofnewyork.us/d/enfh-gkve))
+   - 311 noise complaints ([311](https://data.cityofnewyork.us/d/erm2-nwe9)) and felonies ([NYPD](https://data.cityofnewyork.us/d/5uac-w243)) nearby
+   - distance to Manhattan
+   - the neighborhood's median rent ([StreetEasy](https://streeteasy.com/blog/data-dashboard))
+4. **Time.** Older listings are adjusted to today's prices with the
+   [Zillow Observed Rent Index](https://www.zillow.com/research/data/) for their ZIP code.
+5. **Model.** Gradient-boosted trees (scikit-learn) predict the 25th, 50th and 75th percentile of rent:
+   - More bedrooms, bathrooms or space can never lower the estimate.
+   - Listings are weighted so large new buildings with dozens of listings don't drown out brownstones and walk-ups.
+   - The range is calibrated so about 25% of real prices fall on each side.
+6. **Explanations.** SHAP values break each estimate into the dollar effect of each factor.
+7. **Comparable listings.** The most similar nearby listings with the same bedroom count, ranked by distance,
+   bathrooms and size.
+8. **Deals.** In the Compare tab, each apartment's effective cost (rent after free months, plus broker fees
+   spread over the lease and monthly fees) is compared with its own fair middle estimate.
+
+#### What was tried and didn't make the cut
+Every change was tested on buildings held out from training. Ideas that didn't improve accuracy were dropped:
+- the median rent of nearby similar listings
+- floor number
+- assessed building value
+- dropping stale listings
+- fitting amenity premiums from the Census American Housing Survey: too few market-rate NYC renters, and
+  confounded by location
+
+More data in the same areas also showed diminishing returns. Most of the remaining error comes from things no
+dataset records: condition, light, layout and renovation quality.
+
+#### Limitations
+- Asking rents, not signed leases. Concessions and negotiation aren't captured beyond what you enter.
+- Amenity premiums are informed estimates, not fitted values.
+- A building on the stabilized list doesn't mean every unit is stabilized. Only NYS HCR (DHCR) can confirm
+  a unit's status.
+- Estimates reflect the market when the data was last refreshed.
+
+Source code: [github.com/willfisher27/rent_price_evaluator](https://github.com/willfisher27/rent_price_evaluator)
 """)
     check = m.get("streeteasy_check") or []
     if check:
-        st.markdown("**Data check vs. StreetEasy** — median of our last 3 months of listings vs. StreetEasy's latest neighborhood median (all unit sizes):")
+        st.markdown("#### Data check against StreetEasy")
+        st.caption("Median of our last 3 months of listings (building-weighted) vs. StreetEasy's latest neighborhood "
+                   "median, for neighborhoods with at least 30 listings. StreetEasy covers all unit sizes.")
         st.dataframe(pd.DataFrame(check).assign(diff=lambda d: d["diff_pct"].map("{:+.0%}".format))
                      [["area", "n", "our_median", "streeteasy_median", "diff"]],
                      hide_index=True, width="stretch", column_config={
@@ -612,3 +740,46 @@ with st.expander("About these estimates"):
                          "our_median": st.column_config.NumberColumn("Our median", format="$%d"),
                          "streeteasy_median": st.column_config.NumberColumn("StreetEasy median", format="$%d"),
                          "diff": "Difference"})
+
+
+# ---------------------------------------------------------------- page
+# Small-screen tweaks: tighter side padding and smaller headings on phones.
+st.markdown("""
+<style>
+@media (max-width: 640px) {
+  [data-testid="stMainBlockContainer"] { padding-left: 1rem; padding-right: 1rem; padding-top: 2.5rem; }
+  h1 { font-size: 1.8rem !important; }
+  h4 { font-size: 1.1rem !important; }
+  [data-testid="stMetricValue"] { font-size: 1.5rem !important; }
+}
+</style>
+""", unsafe_allow_html=True)
+
+st.title("Brooklyn Rent Evaluator")
+st.markdown(f"""
+**Find out whether a Brooklyn apartment's asking rent is fair.** Enter an address, the apartment's size and its
+amenities. The evaluator estimates what comparable apartments rent for as a range, not a single number, and tells
+you whether the asking rent is below, within or above it.
+
+Estimates come from a model trained on {model.n_train:,} recent Brooklyn rental listings, combined with public data
+on every building in the borough: age and renovations, housing-code violations, subway access, nearby parks, noise,
+crime and neighborhood rent trends. Each estimate shows what drives it and the most similar nearby listings, and
+warns you when a building likely contains rent-stabilized units.
+""")
+st.markdown("""
+- **Evaluate:** a detailed look at one apartment.
+- **Compare:** rank several apartments by how good a deal each is compared with its own fair price.
+- **Amenities:** adjust how much amenities like in-unit laundry or a doorman add.
+- **About & methods:** how accurate the estimates are and how they're made.
+""")
+
+tab_eval, tab_cmp, tab_prem, tab_info = st.tabs(
+    ["Evaluate", "Compare", "Amenities", "About & methods"])
+with tab_prem:  # rendered first so the other tabs can use the premiums
+    premiums = tab_premiums()
+with tab_eval:
+    tab_single(premiums)
+with tab_cmp:
+    tab_compare(premiums)
+with tab_info:
+    tab_about()
