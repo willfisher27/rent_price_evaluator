@@ -664,6 +664,57 @@ The estimate is what comparable Brooklyn apartments are **asking**, not a legal 
 what an apartment is "worth". The fair range is the middle 50% of likely asking rents for a unit like the one
 you describe: about a quarter of similar apartments ask less, and a quarter ask more.
 
+#### What the verdicts mean
+Each evaluation compares the apartment's cost with its fair range:
+
+| Verdict | Rule | What it means |
+|---|---|---|
+| **Below market** | Cost is under the bottom of the fair range | Cheaper than about 75% of comparable listings |
+| **Within fair range** | Cost is inside the range | Typical: half of comparable listings fall in this band |
+| **Above market** | Cost is over the top of the range | Pricier than about 75% of comparable listings |
+
+- **What counts as the cost.** With only an asking rent entered, the verdict uses the asking rent ("Asking: …").
+  If you add free months, a broker fee or monthly fees, it uses the **effective cost** ("Effective cost: …"): rent
+  after free months, plus broker and move-in fees spread over the lease, plus monthly fees. Utilities appear in the
+  all-in monthly cost but don't affect the verdict, because listings don't consistently say what's included.
+- **The percentage under the verdict** (e.g. "−5% vs. middle estimate") compares the cost with the middle
+  estimate, not with the range edges. Green means cheaper than the middle estimate.
+- **"Above market" doesn't mean overpriced.** By design, a quarter of comparable listings are above the range,
+  and the data can't see condition, light, views, layout or renovation quality. Treat it as a prompt to ask what
+  makes this apartment cost more.
+- **"Below market" deserves a second look too.** It may be a good deal, or it may reflect something the data
+  misses: condition problems, a listing error, or a rent-stabilized unit. If the building has the stabilization
+  warning, a low rent may be the legal rent rather than a bargain.
+- **Near the edges, it's a coin flip.** The middle estimate's typical error is about 12%, so a cost just past a
+  range edge isn't meaningfully different from one just inside it.
+- **In the Compare tab**, apartments are ranked by how far their effective cost sits below **their own** middle
+  estimate, so a "Within fair range" apartment 8% under its estimate ranks above one 2% under. Gaps of under 5
+  points are flagged as roughly tied.
+
+#### How the range affects the verdict
+The fair range isn't a fixed band around the middle estimate. Its width and shape depend on how much comparable
+listings vary, and that changes the verdict a given rent gets.
+
+- **Width varies by apartment.** A typical range spans about 20% of the middle estimate, from about 10% to
+  about 34%:
+  - **Narrower:** studios, and units in new, elevator or condo buildings, which tend to be priced alike.
+  - **Wider:** walk-ups and 1–2 family houses, where condition and renovation differ from unit to unit; very large
+    apartments; and neighborhoods with mixed housing such as Cobble Hill and Red Hook.
+
+  In a narrow range a small premium already reads as "Above market". In a wide one, the same premium can still
+  be "Within fair range".
+- **Ranges usually reach further up than down.** Asking rents spread out more on the high side, since renovated
+  and luxury units pull the top up. For a typical apartment the range runs about 7–8% below the middle estimate
+  and about 12% above it, and about 7 in 10 apartments have more room above than below. So a rent 10% above the
+  middle estimate is often still "Within fair range", while 10% below is more likely "Below market".
+- **The middle estimate isn't the center of the range.** That's why the percentage and the verdict can seem to
+  disagree: "−3%" can be "Below market" when the lower part of the range is narrow, and "+10%" can be "Within fair
+  range" when the upper part is wide.
+- **Amenities shift the whole range.** Each amenity you select scales the bottom, middle and top of the range
+  up together, so adding amenities can move a verdict from "Above market" to "Within fair range".
+- **A wide range is a less decisive verdict.** If the range is wide relative to the rent, "Within fair range"
+  tells you less. Look at where the cost sits in the band on the range chart, and check the comparable listings.
+
 #### How accurate it is
 Tested on listings from buildings the model never saw during training:
 
