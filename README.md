@@ -174,6 +174,10 @@ StreetEasy has no API. Download the Rentals "All" files from the
    ```
    Without them the app still runs; only comparable listings are hidden.
 3. Settings → Sharing → restrict viewers by email if you want it private.
+4. **Reboot after changing anything outside `app.py`.** Streamlit Cloud picks up each push, but it only
+   re-runs `app.py`: modules it has already imported (everything in `src/`) and `.streamlit/config.toml`
+   (the theme) can stay at their old versions, which shows up as an `ImportError` or old styling. After a
+   push that touches those files, open the app → **Manage app** → **⋮** → **Reboot app**.
 
 ### Layout
 ```

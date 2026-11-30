@@ -1,5 +1,20 @@
+# Brooklyn theme: brick and brownstone accents on a warm limestone background.
+# All text/background pairs meet WCAG AA contrast (checked: white on brick 6.0:1, brick on paper 5.9:1).
 [theme]
-primaryColor = "#257de0"
+base = "light"
+primaryColor = "#A8432B"              # brick
+backgroundColor = "#FFFCF7"           # paper (content panel; the page behind it is styled in app.py)
+secondaryBackgroundColor = "#EFE6D8"  # limestone, used for widgets
+textColor = "#2B2420"                 # brownstone dark
+linkColor = "#8A3522"
+borderColor = "#DCCDB8"
+dataframeHeaderBackgroundColor = "#EFE6D8"
+baseRadius = "0.5rem"
+headingFont = "DM Serif Display:https://fonts.googleapis.com/css2?family=DM+Serif+Display&display=swap, serif"
+headingFontWeights = 400
 
 [server]
 headless = true
+
+[client]
+toolbarMode = "minimal"   # hide developer options (e.g. Deploy) from the page toolbar

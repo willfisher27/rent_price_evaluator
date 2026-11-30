@@ -417,11 +417,11 @@ def tab_single(premiums: dict[str, float]) -> None:
 
 
 # ---------------------------------------------------------------- tab 2: compare apartments
-COMPARE_COLUMNS = (["Name", "Address", "Beds", "Baths", "Sq ft", "Type", "Asking rent", "Laundry", "Outdoor space"]
+COMPARE_COLUMNS = (["Address", "Beds", "Baths", "Sq ft", "Type", "Asking rent", "Laundry", "Outdoor space"]
                    + list(DEFAULT_PREMIUMS_PCT) + ["Free months", "Broker fee", "Monthly fees", "Utilities"])
 
 
-COMPARE_DTYPES = {"Name": "object", "Address": "object", "Beds": "int64", "Baths": "float64", "Sq ft": "float64",
+COMPARE_DTYPES = {"Address": "object", "Beds": "int64", "Baths": "float64", "Sq ft": "float64",
                   "Type": "object", "Asking rent": "float64", "Laundry": "object", "Outdoor space": "object",
                   **{a: "bool" for a in DEFAULT_PREMIUMS_PCT},
                   "Free months": "float64", "Broker fee": "float64", "Monthly fees": "float64", "Utilities": "float64"}
@@ -429,7 +429,7 @@ COMPARE_DTYPES = {"Name": "object", "Address": "object", "Beds": "int64", "Baths
 
 def _compare_rows(rows: list[dict]) -> pd.DataFrame:
     """Typed comparison table (typed even when empty, so the editor knows each column's kind)."""
-    defaults = {"Name": "", "Address": "", "Beds": 1, "Baths": 1.0, "Sq ft": np.nan, "Type": "Apartment",
+    defaults = {"Address": "", "Beds": 1, "Baths": 1.0, "Sq ft": np.nan, "Type": "Apartment",
                 "Asking rent": np.nan, "Laundry": "No laundry", "Outdoor space": "No private outdoor space",
                 **{a: False for a in DEFAULT_PREMIUMS_PCT},
                 "Free months": 0.0, "Broker fee": 0.0, "Monthly fees": 0.0, "Utilities": 0.0}
@@ -440,9 +440,7 @@ def _add_apartment_form(edited: pd.DataFrame) -> None:
     """Phone-friendly way to add a row; the table below stays editable."""
     with st.expander("➕ Add an apartment", expanded=edited.empty):
         with st.form("c_add", clear_on_submit=True, border=False):
-            c = st.columns([2, 3])
-            name = c[0].text_input("Name (optional)", placeholder="e.g. Hart St")
-            address = c[1].text_input("Address", placeholder="e.g. 200 Hart St")
+            address = st.text_input("Address", placeholder="e.g. 200 Hart St")
             c = st.columns(4)
             beds = c[0].selectbox("Bedrooms", BED_OPTIONS, index=1, format_func=lambda b: "Studio" if b == 0 else str(b))
             baths = c[1].selectbox("Bathrooms", BATH_OPTIONS)
@@ -462,7 +460,7 @@ def _add_apartment_form(edited: pd.DataFrame) -> None:
         if not address.strip() or not asking:
             st.warning("Enter at least an address and an asking rent.")
             return
-        new = {"Name": name.strip(), "Address": address.strip(), "Beds": beds, "Baths": baths,
+        new = {"Address": address.strip(), "Beds": beds, "Baths": baths,
                "Sq ft": sqft or np.nan, "Type": ptype, "Asking rent": float(asking), "Laundry": laundry,
                "Outdoor space": outdoor, **{a: a in amenities for a in DEFAULT_PREMIUMS_PCT},
                "Free months": free, "Broker fee": float(broker), "Monthly fees": float(fees)}
@@ -488,7 +486,6 @@ def tab_compare(premiums: dict[str, float]) -> None:
     edited = st.data_editor(
         st.session_state["c_seed"], key="c_table", num_rows="dynamic", hide_index=True, width="stretch",
         column_config={
-            "Name": st.column_config.TextColumn("Name", help="Optional nickname, e.g. 'Hart St'"),
             "Address": st.column_config.TextColumn("Address", required=True, width="medium"),
             "Beds": st.column_config.SelectboxColumn("Beds", options=BED_OPTIONS, default=1),
             "Baths": st.column_config.SelectboxColumn("Baths", options=BATH_OPTIONS, default=1.0),
@@ -527,7 +524,7 @@ def tab_compare(premiums: dict[str, float]) -> None:
                 costs=CostInputs(rent=0, lease_months=lease, free_months=_num(row["Free months"]),
                                  broker_fee=_num(row["Broker fee"]), monthly_fees=_num(row["Monthly fees"]),
                                  utilities=_num(row["Utilities"])),
-                label=str(row["Name"]).strip() if isinstance(row["Name"], str) and row["Name"].strip() else str(row["Address"]).strip(),
+                label=str(row["Address"]).strip(),
             )
             r = evaluate(u, premiums)
             (problems if "error" in r else results).append(r["error"] if "error" in r else r)
@@ -743,19 +740,70 @@ Source code: [github.com/willfisher27/rent_price_evaluator](https://github.com/w
 
 
 # ---------------------------------------------------------------- page
-# Small-screen tweaks: tighter side padding and smaller headings on phones.
-st.markdown("""
+def bridge_banner() -> str:
+    """Simple line drawing of the Brooklyn Bridge (towers with pointed arches, cables, suspenders)."""
+    brick, cable = "#A8432B", "#6B4A3A"
+    deck, top = 118, 24
+    towers = [(230, 286), (514, 570)]                  # x-extent of each tower
+    tops = [(a + b) / 2 for a, b in towers]            # cable anchor x at each tower top
+    parts = [f'<line x1="0" y1="{deck}" x2="800" y2="{deck}" stroke="{cable}" stroke-width="3"/>']
+    # Main span: quadratic sag between tower tops (control x at the midpoint, so x is linear in t).
+    x0, x1 = tops
+    ctrl_y = 150
+    parts.append(f'<path d="M{x0},{top} Q{(x0 + x1) / 2},{ctrl_y} {x1},{top}" fill="none" stroke="{cable}" stroke-width="2.5"/>')
+    for i in range(1, 14):                             # vertical suspenders under the main span
+        t = i / 14
+        x = x0 + (x1 - x0) * t
+        y = (1 - t) ** 2 * top + 2 * (1 - t) * t * ctrl_y + t ** 2 * top
+        parts.append(f'<line x1="{x:.1f}" y1="{y:.1f}" x2="{x:.1f}" y2="{deck}" stroke="{cable}" stroke-width="1" opacity="0.6"/>')
+    # Side spans down to the shore, plus diagonal stays fanning from each tower.
+    parts.append(f'<path d="M0,{deck - 8} Q{x0 * 0.6},{deck - 14} {x0},{top}" fill="none" stroke="{cable}" stroke-width="2.5"/>')
+    parts.append(f'<path d="M{x1},{top} Q{x1 + (800 - x1) * 0.4},{deck - 14} 800,{deck - 8}" fill="none" stroke="{cable}" stroke-width="2.5"/>')
+    for tx in tops:
+        for dx in (-110, -70, 70, 110):
+            parts.append(f'<line x1="{tx}" y1="{top + 4}" x2="{tx + dx}" y2="{deck}" stroke="{cable}" stroke-width="1" opacity="0.45"/>')
+    # Towers: solid masonry with two pointed-arch openings and a cornice.
+    for a, b in towers:
+        w = b - a
+        parts.append(f'<rect x="{a}" y="{top}" width="{w}" height="{deck - top}" fill="{brick}"/>')
+        parts.append(f'<rect x="{a - 4}" y="{top - 6}" width="{w + 8}" height="8" fill="{brick}"/>')
+        for ox in (a + 7, a + w / 2 + 3):
+            ow = w / 2 - 10
+            parts.append(f'<path d="M{ox},{deck} L{ox},62 Q{ox},48 {ox + ow / 2},40 Q{ox + ow},48 {ox + ow},62 L{ox + ow},{deck} Z" fill="#FFFCF7"/>')
+    return (f'<svg viewBox="0 0 800 130" role="img" aria-label="Brooklyn Bridge" class="bk-bridge" '
+            f'xmlns="http://www.w3.org/2000/svg">{"".join(parts)}</svg>')
+
+
+# Brooklyn styling: faint brick pattern on the page, content on a paper panel, bridge banner.
+# Colors come from .streamlit/config.toml; small-screen tweaks keep phones readable.
+BRICK_TILE = ("url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='30'%3E"
+              "%3Cg fill='none' stroke='%23A8432B' stroke-opacity='0.13' stroke-width='1.5'%3E"
+              "%3Cpath d='M0 .75H60M0 15.75H60M.75 0V15M30.75 15V30'/%3E%3C/g%3E%3C/svg%3E\")")
+st.markdown(f"""
 <style>
-@media (max-width: 640px) {
-  [data-testid="stMainBlockContainer"] { padding-left: 1rem; padding-right: 1rem; padding-top: 2.5rem; }
-  h1 { font-size: 1.8rem !important; }
-  h4 { font-size: 1.1rem !important; }
-  [data-testid="stMetricValue"] { font-size: 1.5rem !important; }
-}
+[data-testid="stApp"] {{ background-color: #F4EDE2; background-image: {BRICK_TILE}; }}
+[data-testid="stHeader"] {{ background: transparent; }}
+[data-testid="stMainBlockContainer"] {{
+  background: #FFFCF7; border: 1px solid #DCCDB8; border-radius: 14px;
+  box-shadow: 0 6px 24px rgba(74, 44, 30, 0.08);
+  margin-top: 2.5rem; margin-bottom: 2.5rem; padding-top: 2rem;
+}}
+.bk-bridge {{ width: 100%; max-width: 560px; height: auto; display: block; margin: 0 0 -0.25rem -4px; }}
+h1 {{ color: #8A3522 !important; letter-spacing: 0.01em; }}
+.bk-tagline {{ color: #6B5E55; font-size: 0.85rem; letter-spacing: 0.12em; text-transform: uppercase; margin-top: -0.75rem; }}
+@media (max-width: 640px) {{
+  [data-testid="stMainBlockContainer"] {{ padding-left: 1rem; padding-right: 1rem; padding-top: 1.25rem;
+                                          margin-top: 3.25rem; border-radius: 10px; }}  /* toolbar sits on the brick */
+  h1 {{ font-size: 2rem !important; }}
+  h4 {{ font-size: 1.1rem !important; }}
+  [data-testid="stMetricValue"] {{ font-size: 1.5rem !important; }}
+}}
 </style>
+{bridge_banner()}
 """, unsafe_allow_html=True)
 
 st.title("Brooklyn Rent Evaluator")
+st.markdown('<div class="bk-tagline">Fair rent, block by block</div>', unsafe_allow_html=True)
 st.markdown(f"""
 **Find out whether a Brooklyn apartment's asking rent is fair.** Enter an address, the apartment's size and its
 amenities. The evaluator estimates what comparable apartments rent for as a range, not a single number, and tells
