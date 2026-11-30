@@ -790,7 +790,6 @@ st.markdown(f"""
 }}
 .bk-bridge {{ width: 100%; max-width: 560px; height: auto; display: block; margin: 0 0 -0.25rem -4px; }}
 h1 {{ color: #8A3522 !important; letter-spacing: 0.01em; }}
-.bk-tagline {{ color: #6B5E55; font-size: 0.85rem; letter-spacing: 0.12em; text-transform: uppercase; margin-top: -0.75rem; }}
 @media (max-width: 640px) {{
   [data-testid="stMainBlockContainer"] {{ padding-left: 1rem; padding-right: 1rem; padding-top: 1.25rem;
                                           margin-top: 3.25rem; border-radius: 10px; }}  /* toolbar sits on the brick */
@@ -803,9 +802,8 @@ h1 {{ color: #8A3522 !important; letter-spacing: 0.01em; }}
 """, unsafe_allow_html=True)
 
 st.title("Brooklyn Rent Evaluator")
-st.markdown('<div class="bk-tagline">Fair rent, block by block</div>', unsafe_allow_html=True)
 st.markdown(f"""
-**Find out whether a Brooklyn apartment's asking rent is fair.** Enter an address, the apartment's size and its
+**Find out how a Brooklyn apartment's asking rent compares.** Enter an address, the apartment's size and its
 amenities. The evaluator estimates what comparable apartments rent for as a range, not a single number, and tells
 you whether the asking rent is below, within or above it.
 
